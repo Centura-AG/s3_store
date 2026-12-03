@@ -20,3 +20,8 @@ repos:
         language: system
         pass_filenames: false
         types_or: [javascript, vue, css, html, json, yaml, markdown]
+
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks
