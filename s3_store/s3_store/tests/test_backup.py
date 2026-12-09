@@ -10,7 +10,6 @@ from s3_store.s3_store import backup
 
 class TestPatchInstallation(FrappeTestCase):
     def test_patch_is_idempotent(self):
-        # It was installed at import. Calling again should be a no-op.
         from frappe.utils.backups import BackupGenerator
 
         before = BackupGenerator.backup_files
@@ -94,8 +93,7 @@ class TestIterS3FileRows(FrappeTestCase):
         self.assertEqual(out[0][1], "p/2026/k.txt")
 
     def test_picks_up_virtual_host_aws_urls(self):
-        # AWS virtual-host style: bucket is in the *subdomain*, path is the key.
-        # Previous LIKE '%/{bucket}/%' filter missed these.
+        # AWS virtual-host style: the bucket is in the subdomain; a LIKE '%/{bucket}/%' filter missed these.
         row = {
             "name": "F2",
             "file_url": "https://mybucket.s3.us-east-1.amazonaws.com/p/2026/k.txt",
@@ -135,8 +133,6 @@ class TestIterS3FileRows(FrappeTestCase):
 
 class TestLocalStagingPath(FrappeTestCase):
     def test_uses_key_basename_to_avoid_collisions(self):
-        # Two keys with the same file_name still produce distinct staging paths
-        # because the key's basename carries the unique token8 prefix.
         a = backup.local_staging_path("p/2026/05/19/Doc/aaaaaaaa_report.pdf", False)
         b = backup.local_staging_path("p/2026/05/19/Doc/bbbbbbbb_report.pdf", False)
         self.assertNotEqual(a, b)
@@ -188,7 +184,6 @@ class TestStageS3Files(FrappeTestCase):
             with backup._stage_s3_files() as staged:
                 self.assertEqual(len(staged), 1)
                 self.assertTrue(staged[0].exists())
-            # After exit, staged file should be cleaned up
             self.assertFalse(staged[0].exists())
 
     def test_stage_cleans_up_on_exception(self):
@@ -248,7 +243,6 @@ class TestStageS3Files(FrappeTestCase):
                 with backup._stage_s3_files() as staged:
                     self.assertEqual(staged, [])
             dl.assert_not_called()
-            # Original local file must still exist with original content
             self.assertEqual(pre_existing.read_bytes(), b"original")
         finally:
             pre_existing.unlink(missing_ok=True)

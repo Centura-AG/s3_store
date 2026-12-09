@@ -1,9 +1,4 @@
-"""write_file / delete_file_data_content hook implementations.
-
-The `write_file` hook is dispatched by frappe.core.doctype.file.file.File.save_file
-(at file.py:712). It receives the File doc; the bytes are in `doc._content`.
-We return the same dict shape as `save_file_on_filesystem` so calling code is unaffected.
-"""
+"""write_file hook, called by File.save_file; returns the dict shape of save_file_on_filesystem."""
 
 from __future__ import annotations
 
@@ -80,13 +75,7 @@ def delete_file_data_content(doc, only_thumbnail: bool = False):
 
 
 def extract_key_from_url(file_url: str | None) -> str | None:
-    """Recover the S3 key from a file_url string we previously wrote.
-
-    Recognises only URLs we could plausibly have produced — proxy serve
-    URLs, virtual-host AWS URLs whose subdomain matches our bucket, and
-    path-style URLs hosted at our configured endpoint. Foreign HTTPS URLs
-    (e.g. Google Drive thumbnails) return None.
-    """
+    """Only URLs we could have written; foreign HTTPS URLs (e.g. Google Drive thumbnails) return None."""
     if not file_url:
         return None
 

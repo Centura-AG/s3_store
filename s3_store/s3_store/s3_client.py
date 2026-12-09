@@ -1,5 +1,4 @@
-"""Pure functions wrapping boto3. Each takes the settings doc as the last
-argument so they're trivially mockable in tests and stateless at the module level."""
+"""Each function takes the settings doc as the last argument, so it stays stateless and mockable."""
 
 from __future__ import annotations
 
@@ -98,12 +97,8 @@ def verify_connection(settings: "S3StoreSettings") -> None:
 
 
 def make_key(pattern: str, doctype: str, file_name: str) -> str:
-    """Build an S3 key from a pattern template.
-
-    Variables: {date} YYYY/MM/DD, {doctype}, {token} 8-char hex, {filename}.
-    Default pattern: {date}/{doctype}/{token}_{filename}.
-    A pattern without '{' is treated as a plain prefix prepended to the default.
-    """
+    """Variables: {date} YYYY/MM/DD, {doctype}, {token} 8-char hex, {filename}. A pattern without '{'
+    is a plain prefix to the default {date}/{doctype}/{token}_{filename}."""
     import re
     import secrets
     from datetime import datetime, timezone

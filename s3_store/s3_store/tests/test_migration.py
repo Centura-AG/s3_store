@@ -10,9 +10,7 @@ from s3_store.s3_store import migration
 
 class TestMigrationUpload(FrappeTestCase):
     def _make_local_file(self, content=b"data"):
-        """Create a file on disk + a stub File row pointing at it.
-        Uses copy_from_existing_file flag to skip Frappe's file processing
-        (which would rewrite file_url) so the migrator can find it at the local path."""
+        """copy_from_existing_file skips Frappe's file processing, which would rewrite file_url."""
         from frappe.utils import get_files_path
 
         base = get_files_path(is_private=0)
