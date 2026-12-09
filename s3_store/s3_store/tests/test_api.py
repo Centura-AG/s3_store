@@ -42,12 +42,10 @@ class TestServe(FrappeTestCase):
             self.assertEqual(frappe.local.response["filecontent"], b"filebytes")
             self.assertEqual(frappe.local.response["content_type"], "image/png")
             self.assertEqual(frappe.local.response["filename"], "x.png")
-        # The streamed body must be closed once it has been read.
         body.close.assert_called_once()
 
     def test_lookup_uses_exact_match_with_encoded_key(self):
-        # Regression: previously this did a LIKE '%key=KEY%' scan. Now it
-        # builds the full encoded URL and asks for an exact match.
+        # Exact match on the full encoded URL, not a LIKE '%key=KEY%' scan.
         fake_doc = MagicMock(is_private=0, file_name="x.png")
         body = MagicMock()
         body.read.return_value = b""
@@ -63,8 +61,6 @@ class TestServe(FrappeTestCase):
             gcd.return_value = MagicMock(enabled=1)
             frappe.local.response = {}
             api.serve("p/2026/k.txt")
-        # The filter must be an exact-match dict, not a LIKE clause, and the
-        # key must have been URL-encoded into the expected URL.
         filt = gv.call_args.args[1]
         self.assertEqual(
             filt,
@@ -102,9 +98,7 @@ class TestServe(FrappeTestCase):
 
 class TestStartMigration(FrappeTestCase):
     def test_calls_only_for_with_admin_roles(self):
-        # frappe.only_for is a no-op during tests (local.flags.in_test),
-        # so we verify the guard was placed with the correct roles
-        # rather than that it actually raised.
+        # frappe.only_for is a no-op in tests, so check the guard's roles instead.
         with (
             patch.object(frappe, "only_for") as only_for,
             patch.object(frappe, "enqueue"),

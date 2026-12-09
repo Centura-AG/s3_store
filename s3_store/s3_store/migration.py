@@ -1,9 +1,3 @@
-"""Bulk migrate local-only File records to S3, plus post-restore push.
-
-Both flows iterate `tabFile` rows whose `file_url` is a local path
-(`/files/...` or `/private/files/...`), upload the bytes to S3, rewrite
-`file_url` to the S3-served URL, and optionally unlink the local copy."""
-
 from __future__ import annotations
 
 import contextlib
@@ -90,7 +84,6 @@ def _upload_local_file(row, settings, delete_local: bool) -> tuple[bool, str | N
 
 
 def run(log_name: str):
-    """Bulk migrate all local File records to S3, updating an S3 Migration Log."""
     log = frappe.get_doc("S3 Migration Log", log_name)
     log.status = "Running"
     log.started_at = now_datetime()
@@ -103,13 +96,13 @@ def run(log_name: str):
         log.errors = "S3 Store is not enabled"
         log.completed_at = now_datetime()
         log.save(ignore_permissions=True)
-        frappe.db.commit()  # Commit failure status when settings are disabled  # nosemgrep: frappe-manual-commit
+        frappe.db.commit()  # nosemgrep: frappe-manual-commit
         return
 
     rows = _iter_local_files()
     log.total_files = len(rows)
     log.save(ignore_permissions=True)
-    frappe.db.commit()  # Commit total count before processing files  # nosemgrep: frappe-manual-commit
+    frappe.db.commit()  # nosemgrep: frappe-manual-commit
 
     errors: list[str] = []
     migrated = 0
@@ -132,7 +125,6 @@ def run(log_name: str):
             description=f"{i + 1}/{len(rows)}",
         )
 
-        # Periodic commit so progress is visible even on long runs
         if (i + 1) % 50 == 0:
             frappe.db.set_value(
                 "S3 Migration Log",
@@ -161,15 +153,12 @@ def run(log_name: str):
     else:
         log.status = "Completed with errors"
     log.save(ignore_permissions=True)
-    frappe.db.commit()  # Commit final migration results  # nosemgrep: frappe-manual-commit
+    frappe.db.commit()  # nosemgrep: frappe-manual-commit
 
 
 def _push_existing_key(row, key: str, settings) -> tuple[bool, str | None]:
-    """Re-upload a staged local file under the S3 key its File record already points to.
-
-    Used in the post-restore flow: `bench backup --with-files` staged S3 bytes into
-    `public/files/{key_basename}`, the tar carried them through restore, and we now
-    push them back to S3 under the original key — File records don't need rewriting."""
+    """Post-restore: the backup tar carried the S3 bytes to public/files/{key_basename};
+    push them back under the original key, so File records keep their URL."""
     from .backup import local_staging_path
 
     local_path = local_staging_path(key, bool(row["is_private"]))
@@ -199,19 +188,8 @@ def _iter_staged_s3_records(settings):
 
 
 def push_local_files_to_s3(delete_local: bool = True) -> dict:
-    """Push any locally-staged files back to S3.
-
-    Handles two cases:
-
-    1. **Post-restore** — File records already have S3 URLs (`?key=...` or a
-       Public ACL URL); their bytes were carried in the backup tar and now sit
-       at `public/files/{key_basename}`. We re-upload to the existing key and
-       leave the `file_url` untouched.
-    2. **Bulk migration** — File records have local URLs (`/files/...` or
-       `/private/files/...`). We mint a fresh S3 key, upload, and rewrite the
-       `file_url` to the serve endpoint.
-
-    Returns a summary dict: {"pushed": int, "failed": int, "errors": [str]}."""
+    """Post-restore files go back to their existing key; files with local URLs get a new key and a
+    rewritten file_url. Returns {"pushed": int, "failed": int, "errors": [str]}."""
     settings = _settings()
     if not settings:
         return {"pushed": 0, "failed": 0, "errors": ["S3 Store is not enabled"]}
@@ -238,7 +216,7 @@ def push_local_files_to_s3(delete_local: bool = True) -> dict:
             if err:
                 errors.append(err)
 
-    frappe.db.commit()  # Commit rewritten file_url values after bulk push  # nosemgrep: frappe-manual-commit
+    frappe.db.commit()  # nosemgrep: frappe-manual-commit
     return {"pushed": pushed, "failed": failed, "errors": errors}
 
 

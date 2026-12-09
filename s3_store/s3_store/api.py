@@ -1,6 +1,3 @@
-"""Whitelisted endpoints. `serve` proxies S3 content through the backend after
-permission checks; `start_migration` enqueues a bulk local→S3 migration."""
-
 from __future__ import annotations
 
 import os

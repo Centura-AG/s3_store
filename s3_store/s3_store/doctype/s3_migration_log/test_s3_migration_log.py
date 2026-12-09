@@ -16,7 +16,6 @@ class TestS3MigrationLog(FrappeTestCase):
     def test_non_system_manager_cannot_read(self):
         log = frappe.get_doc({"doctype": "S3 Migration Log", "status": "Queued"})
         log.insert(ignore_permissions=True)
-        # Switch to a guest-like user and confirm permission denied
         user = "test-no-perms@example.com"
         if not frappe.db.exists("User", user):
             frappe.get_doc(

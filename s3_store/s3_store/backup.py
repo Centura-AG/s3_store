@@ -1,10 +1,5 @@
-"""Monkey-patch `BackupGenerator` so `bench backup --with-files` stages S3 files
-locally during the tar step. Encrypted backups work unchanged — encryption runs
-*after* `backup_files()` (see frappe/utils/backups.py:202).
-
-The patch is installed once at app import time from `s3_store/__init__.py`. It is
-gated by per-site settings, so sites where `S3 Store Settings` is missing or
-disabled get the original behaviour."""
+"""Stages S3 files locally for `bench backup --with-files`; installed at import, gated by the
+site's S3 Store Settings. Encryption runs after backup_files(), so encrypted backups work."""
 
 from __future__ import annotations
 
@@ -110,12 +105,7 @@ def _s3_enabled_for_current_site() -> bool:
 
 
 def _iter_s3_file_rows(settings: object) -> list[tuple[dict, str]]:
-    """All File rows whose URL resolves to an S3 key under our bucket.
-
-    Pulls both proxy-serve URLs and any HTTP(S) URLs (which `extract_key_from_url`
-    will reject if they don't belong to our bucket). Filtering in Python keeps the
-    SQL simple and works for both virtual-host AWS URLs (bucket in subdomain) and
-    path-style MinIO URLs (bucket in path)."""
+    """Filtered in Python to cover virtual-host AWS URLs (bucket in subdomain) and path-style MinIO URLs."""
     from .file_handler import extract_key_from_url
 
     rows = frappe.get_all(
@@ -137,20 +127,15 @@ def _iter_s3_file_rows(settings: object) -> list[tuple[dict, str]]:
 
 
 def local_staging_path(key: str, is_private: bool) -> str:
-    """Where a given S3 key is staged on disk during backup and looked up after restore.
-
-    Uses the key's basename, which already has a unique `{token8}_` prefix from
-    `make_key`, so two files that share the same user-visible `file_name` cannot
-    collide. Both backup staging and post-restore push agree on this layout."""
+    """The key's basename carries the unique token8 prefix of make_key, so equal file_names cannot
+    collide; backup staging and the post-restore push share this layout."""
     base = get_files_path(is_private=1 if is_private else 0)
     return os.path.join(base, key.rsplit("/", 1)[-1])
 
 
 @contextlib.contextmanager
 def _stage_s3_files():
-    """Download all S3-hosted files for this site into public/files and private/files,
-    yield, then remove only the files we staged. Guarantees cleanup even on tar failure.
-    """
+    """Stage all S3 files locally, yield, then remove only what was staged, also on tar failure."""
     from . import s3_client
 
     staged: list[Path] = []
@@ -184,12 +169,9 @@ def _stage_s3_files():
                 staged.append(local_path)
                 staged_paths.add(local_path)
             except Exception as e:
-                # Remove any partial file left by a failed download before logging.
                 with contextlib.suppress(FileNotFoundError):
                     local_path.unlink()
-                # Don't abort the whole backup — log and continue. The missing file
-                # just won't be in the tar; the DB still has the File record so the
-                # user can investigate.
+                # A failed file is logged and left out of the tar; the backup goes on.
                 frappe.log_error(
                     f"S3 staging failed for {key}: {e}", "S3 Store backup staging"
                 )
@@ -220,7 +202,6 @@ def _preflight_disk_space(file_rows: list) -> None:
 
 
 def _acquire_lock(lock_path: Path):
-    """Acquire an exclusive file lock; raise if another backup is in progress."""
     import errno
     import fcntl
 

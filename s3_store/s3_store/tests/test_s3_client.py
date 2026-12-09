@@ -77,7 +77,6 @@ class TestS3Client(FrappeTestCase):
 
     def test_make_key_no_prefix(self):
         key = s3_client.make_key("", "Misc", "x.txt")
-        # Should not start with /
         self.assertFalse(key.startswith("/"))
 
     def test_public_url_aws(self):
