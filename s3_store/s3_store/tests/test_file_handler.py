@@ -14,6 +14,7 @@ def _fake_doc(**over):
         is_private=0,
         attached_to_doctype="ToDo",
         content_type="text/plain",
+        flags=frappe._dict(),
     )
     defaults.update(over)
     doc = SimpleNamespace(**defaults)
@@ -86,7 +87,8 @@ class TestFileHandler(FrappeTestCase):
 
     def test_delete_calls_s3_delete(self):
         doc = SimpleNamespace(
-            file_url="/api/method/s3_store.s3_store.api.serve?key=foo"
+            name="deleted-file",
+            file_url="/api/method/s3_store.s3_store.api.serve?key=foo",
         )
         settings = _settings_doc()
         with (
@@ -98,7 +100,8 @@ class TestFileHandler(FrappeTestCase):
 
     def test_delete_swallows_errors(self):
         doc = SimpleNamespace(
-            file_url="/api/method/s3_store.s3_store.api.serve?key=foo"
+            name="deleted-file",
+            file_url="/api/method/s3_store.s3_store.api.serve?key=foo",
         )
         settings = _settings_doc()
         with (
@@ -113,7 +116,8 @@ class TestFileHandler(FrappeTestCase):
 
     def test_delete_skipped_when_setting_off(self):
         doc = SimpleNamespace(
-            file_url="/api/method/s3_store.s3_store.api.serve?key=foo"
+            name="deleted-file",
+            file_url="/api/method/s3_store.s3_store.api.serve?key=foo",
         )
         settings = _settings_doc(delete_from_s3=0)
         with (
@@ -171,7 +175,7 @@ class TestWriteFileEdgeCases(FrappeTestCase):
 
 class TestDeleteFileDataContent(FrappeTestCase):
     def _doc(self, file_url):
-        return SimpleNamespace(file_url=file_url)
+        return SimpleNamespace(name="deleted-file", file_url=file_url)
 
     def test_does_nothing_without_a_recognisable_key(self):
         with (
@@ -229,3 +233,93 @@ class TestExtractKeyFromUrl(FrappeTestCase):
             self.assertIsNone(
                 file_handler.extract_key_from_url("https://minio.example.com/b/")
             )
+
+
+class TestSharedObjects(FrappeTestCase):
+    def setUp(self):
+        self.key = f"p/2026/ToDo/{frappe.generate_hash(length=8)}_muster.pdf"
+        self.addCleanup(patch.stopall)
+        patch.object(
+            file_handler, "_get_settings", return_value=_settings_doc()
+        ).start()
+        self.delete = patch("s3_store.s3_store.s3_client.delete").start()
+
+    def _file(self, file_url=None, **values):
+        return frappe.get_doc(
+            {
+                "doctype": "File",
+                "file_name": "muster.pdf",
+                "file_url": file_url or file_handler.get_serve_url(self.key),
+                "is_private": 1,
+                **values,
+            }
+        )
+
+    def _user(self):
+        email = f"{frappe.generate_hash(length=10)}@s3-store.test"
+        frappe.get_doc(
+            {
+                "doctype": "User",
+                "email": email,
+                "first_name": "Muster",
+                "send_welcome_email": 0,
+            }
+        ).insert(ignore_permissions=True)
+        return email
+
+    def test_the_object_stays_while_another_file_uses_it(self):
+        first = self._file().insert()
+        second = self._file().insert()
+
+        file_handler.delete_file_data_content(first)
+        self.delete.assert_not_called()
+
+        frappe.db.delete("File", {"name": first.name})
+        file_handler.delete_file_data_content(second)
+        self.delete.assert_called_once()
+
+    def test_another_url_form_of_the_same_object_does_not_delete_it(self):
+        self._file().insert()
+        variant = self._file(f"https://b.s3.amazonaws.com/{self.key}").insert()
+
+        file_handler.delete_file_data_content(variant)
+
+        self.delete.assert_not_called()
+
+    def test_a_user_cannot_point_a_file_at_an_object_they_cannot_read(self):
+        self._file().insert()
+        user = self._user()
+
+        with self.set_user(user):
+            for url in (
+                None,
+                f"https://b.s3.amazonaws.com/{self.key}",
+                file_handler.get_serve_url("backups/muster.sql.gz"),
+            ):
+                with self.subTest(url=url), self.assertRaises(frappe.PermissionError):
+                    self._file(url).insert(ignore_permissions=True)
+
+    def test_a_user_can_reuse_a_file_they_can_read(self):
+        source = self._file().insert()
+        user = self._user()
+        frappe.share.add("File", source.name, user, read=1)
+
+        with self.set_user(user):
+            copy = self._file().insert(ignore_permissions=True)
+
+        self.assertEqual(copy.file_url, source.file_url)
+        self.assertEqual(copy.file_url, file_handler.get_serve_url(self.key))
+
+    def test_a_user_can_upload_a_new_file(self):
+        user = self._user()
+        with self.set_user(user), patch("s3_store.s3_store.s3_client.upload"):
+            file = frappe.get_doc(
+                {
+                    "doctype": "File",
+                    "file_name": "neu.txt",
+                    "content": frappe.generate_hash(),
+                    "is_private": 1,
+                }
+            ).insert(ignore_permissions=True)
+
+        self.assertIn(file_handler.SERVE_PATH, file.file_url)
