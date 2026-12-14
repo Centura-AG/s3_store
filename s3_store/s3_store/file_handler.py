@@ -7,12 +7,17 @@ from io import BytesIO
 from urllib.parse import quote, urlparse, parse_qs
 
 import frappe
+from frappe import _
 
 from . import s3_client
 from .doctype.s3_store_settings.s3_store_settings import S3StoreSettings
 
 
 SERVE_PATH = "/api/method/s3_store.s3_store.api.serve"
+
+
+def get_serve_url(key: str) -> str:
+    return f"{SERVE_PATH}?key={quote(key, safe='')}"
 
 
 def _safe_content_type(ct: str | None) -> str:
@@ -54,7 +59,8 @@ def write_file(doc):
         frappe.log_error(frappe.get_traceback(), f"S3 Store upload {key}")
         raise
 
-    doc.file_url = f"{SERVE_PATH}?key={quote(key, safe='')}"
+    doc.file_url = get_serve_url(key)
+    doc.flags.s3_store_key = key
 
     return {"file_name": doc.file_name, "file_url": doc.file_url}
 
@@ -65,13 +71,48 @@ def delete_file_data_content(doc, only_thumbnail: bool = False):
         return
 
     key = extract_key_from_url(doc.file_url)
-    if not key:
+    if not key or _get_files_with_key(key, settings, exclude=doc.name):
         return
 
     try:
         s3_client.delete(key, settings)
     except Exception:
         frappe.log_error(frappe.get_traceback(), f"S3 Store delete {key}")
+
+
+def _get_files_with_key(key: str, settings, exclude: str | None = None) -> list[str]:
+    # Frappe unquotes the URL of copied files.
+    urls = [
+        get_serve_url(key),
+        f"{SERVE_PATH}?key={key}",
+        s3_client.public_url(key, settings),
+    ]
+    return frappe.get_all(
+        "File",
+        filters={"file_url": ("in", urls), "name": ("!=", exclude or "")},
+        pluck="name",
+    )
+
+
+def validate_file_url(doc, method=None):
+    """A File pointing at an S3 object grants access to it, so the user must already have that access."""
+    key = extract_key_from_url(doc.file_url)
+    if key and doc.file_url.startswith(SERVE_PATH):
+        doc.file_url = get_serve_url(key)
+    if (
+        not key
+        or doc.flags.s3_store_key == key
+        or frappe.session.user == "Administrator"
+        or not (doc.is_new() or doc.has_value_changed("file_url"))
+    ):
+        return
+
+    settings = _get_settings()
+    files = _get_files_with_key(key, settings, exclude=doc.name) if settings else []
+    if not any(frappe.has_permission("File", "read", doc=name) for name in files):
+        frappe.throw(
+            _("You do not have access to the file at this URL."), frappe.PermissionError
+        )
 
 
 def extract_key_from_url(file_url: str | None) -> str | None:

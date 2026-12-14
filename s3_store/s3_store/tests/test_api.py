@@ -95,6 +95,33 @@ class TestServe(FrappeTestCase):
 
         fake_doc.check_permission.assert_called_once_with("read")
 
+    def test_active_content_is_downloaded_instead_of_opened(self):
+        for file_name, content_type, disposition in (
+            ("a.svg", "image/svg+xml", "attachment"),
+            ("a.HTML", "application/octet-stream", "attachment"),
+            ("a.txt", "text/html", "attachment"),
+            ("a.png", "image/png", "inline"),
+        ):
+            with (
+                self.subTest(file_name=file_name),
+                patch.object(frappe.db, "get_value", return_value="FILE-1"),
+                patch.object(
+                    frappe, "get_doc", return_value=MagicMock(file_name=file_name)
+                ),
+                patch.object(
+                    frappe, "get_cached_doc", return_value=MagicMock(enabled=1)
+                ),
+                patch(
+                    "s3_store.s3_store.s3_client.get_object",
+                    return_value={"Body": MagicMock(), "ContentType": content_type},
+                ),
+            ):
+                frappe.local.response = {}
+                api.serve("somekey")
+                self.assertEqual(
+                    frappe.local.response["display_content_as"], disposition
+                )
+
 
 class TestStartMigration(FrappeTestCase):
     def test_calls_only_for_with_admin_roles(self):

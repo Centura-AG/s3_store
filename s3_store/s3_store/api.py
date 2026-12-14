@@ -7,6 +7,9 @@ from frappe import _
 
 from . import s3_client
 
+# Same list as Frappe: opened inline, these could run scripts on the site's origin.
+FORCE_DOWNLOAD_EXTENSIONS = (".svg", ".html", ".htm", ".xml", ".xhtml")
+
 
 @frappe.whitelist(allow_guest=True)  # nosemgrep: guest-whitelisted-method
 def serve(key: str):
@@ -15,14 +18,14 @@ def serve(key: str):
 
     # Exact-match lookup against the URL we wrote in `write_file`. This avoids
     # LIKE wildcard injection and lets MySQL use an index on file_url.
-    from urllib.parse import quote, unquote
+    from urllib.parse import unquote
 
-    from .file_handler import SERVE_PATH
+    from .file_handler import get_serve_url
 
     raw_key = unquote(key)
     if ".." in raw_key or raw_key.startswith("/"):
         frappe.throw(_("Invalid file key"), frappe.PermissionError)
-    expected_url = f"{SERVE_PATH}?key={quote(raw_key, safe='')}"
+    expected_url = get_serve_url(raw_key)
     file_name = frappe.db.get_value("File", {"file_url": expected_url}, "name")
 
     if not file_name:
@@ -41,13 +44,18 @@ def serve(key: str):
         filecontent = body.read()
     finally:
         body.close()
+    filename = os.path.basename(file_doc.file_name or raw_key)
+    content_type = obj.get("ContentType", "application/octet-stream")
+    is_active_content = filename.lower().endswith(FORCE_DOWNLOAD_EXTENSIONS) or any(
+        kind in content_type.lower() for kind in ("html", "xml")
+    )
     frappe.local.response.update(
         {
             "type": "download",
-            "filename": os.path.basename(file_doc.file_name or raw_key),
+            "filename": filename,
             "filecontent": filecontent,
-            "content_type": obj.get("ContentType", "application/octet-stream"),
-            "display_content_as": "inline",
+            "content_type": content_type,
+            "display_content_as": "attachment" if is_active_content else "inline",
         }
     )
 

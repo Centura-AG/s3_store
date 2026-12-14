@@ -11,3 +11,5 @@ delete_file_data_content = "s3_store.s3_store.file_handler.delete_file_data_cont
 after_migrate = ["s3_store.s3_store.migration.after_migrate_push_local"]
 
 commands = ["s3_store.s3_store.commands"]
+
+doc_events = {"File": {"validate": "s3_store.s3_store.file_handler.validate_file_url"}}
